@@ -15,19 +15,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -42,16 +49,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.FdtCalculations
 import com.example.model.FdtProject
 import com.example.model.FdtRecord
 import com.example.model.FdtResult
 import com.example.model.FdtTestCategory
+import com.example.ui.CorrectiveActionAiUiState
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.ResultBadge
 import com.example.ui.theme.FailRed
+import com.example.ui.theme.FailRedContainer
+import com.example.ui.theme.PassGreen
+import com.example.ui.theme.PassGreenContainer
 import com.example.ui.theme.PendingOrange
+import com.example.ui.theme.PendingOrangeContainer
 
 @Composable
 fun FailedRetestScreen(
@@ -60,7 +73,10 @@ fun FailedRetestScreen(
     userId: String,
     onCreateRetest: (FdtRecord) -> Unit,
     onNewDeepTest: () -> Unit,
-    onSaveCorrectiveAction: (FdtRecord, String, String) -> Unit
+    onSaveCorrectiveAction: (FdtRecord, String, String) -> Unit,
+    correctiveActionAiState: CorrectiveActionAiUiState = CorrectiveActionAiUiState.Idle,
+    onRequestCorrectiveActionAdvice: (FdtRecord) -> Unit = {},
+    onClearCorrectiveActionAdvice: () -> Unit = {}
 ) {
     if (project == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -199,31 +215,52 @@ fun FailedRetestScreen(
 
                             if (role.canEditFdt && rec.overallResultEnum == FdtResult.FAIL) {
                                 Spacer(Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(
                                         onClick = {
                                             editingActionTarget = rec
                                             actionText = rec.correctiveAction.orEmpty()
                                             remarksText = rec.remarks.orEmpty()
+                                            onRequestCorrectiveActionAdvice(rec)
                                         },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Corrective Action")
-                                    }
-                                    Button(
-                                        onClick = { onCreateRetest(rec) },
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("create_retest_${rec.senderRefNumber}")
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("ai_draft_action_${rec.senderRefNumber}")
                                     ) {
-                                        Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Create Retest (${rec.retestCount})")
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("AI Root-Cause & Action Draft", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                editingActionTarget = rec
+                                                actionText = rec.correctiveAction.orEmpty()
+                                                remarksText = rec.remarks.orEmpty()
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                        ) {
+                                            Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Corrective Action", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Button(
+                                            onClick = { onCreateRetest(rec) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("create_retest_${rec.senderRefNumber}")
+                                        ) {
+                                            Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Retest (${rec.retestCount})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                             }
@@ -236,35 +273,204 @@ fun FailedRetestScreen(
 
     if (editingActionTarget != null) {
         val target = editingActionTarget!!
+        val targetKey = target.id.ifBlank { target.senderRefNumber }
+        val isAiLoading = correctiveActionAiState is CorrectiveActionAiUiState.Loading &&
+            correctiveActionAiState.recordId == targetKey
+        val aiAdvice = (correctiveActionAiState as? CorrectiveActionAiUiState.Success)
+            ?.takeIf { it.recordId == targetKey }
+            ?.advice
+        val aiError = (correctiveActionAiState as? CorrectiveActionAiUiState.Error)
+            ?.takeIf { it.recordId == targetKey }
+            ?.message
+
         AlertDialog(
-            onDismissRequest = { editingActionTarget = null },
+            onDismissRequest = {
+                editingActionTarget = null
+                onClearCorrectiveActionAdvice()
+            },
             title = { Text("Corrective Action — ${target.senderRefNumber}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { onRequestCorrectiveActionAdvice(target) },
+                        enabled = !isAiLoading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("dialog_draft_with_ai_btn")
+                    ) {
+                        if (isAiLoading) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Drafting with AI…")
+                        } else {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (aiAdvice != null) "Regenerate AI Draft" else "Draft with AI")
+                        }
+                    }
+
+                    if (!aiError.isNullOrBlank()) {
+                        Surface(
+                            color = FailRedContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, FailRed.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_corrective_error_banner")
+                        ) {
+                            Text(
+                                text = aiError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FailRed,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    if (aiAdvice != null) {
+                        val (riskBg, riskFg) = when (aiAdvice.ncrRiskLevel.uppercase()) {
+                            "HIGH" -> FailRedContainer to FailRed
+                            "LOW" -> PassGreenContainer to PassGreen
+                            else -> PendingOrangeContainer to PendingOrange
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_diagnosis_preview_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "AI Diagnosis Preview",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Surface(
+                                        color = riskBg,
+                                        shape = RoundedCornerShape(999.dp),
+                                        border = BorderStroke(1.dp, riskFg.copy(alpha = 0.3f)),
+                                        modifier = Modifier.testTag("ai_ncr_risk_badge")
+                                    ) {
+                                        Text(
+                                            text = "NCR: ${aiAdvice.ncrRiskLevel}",
+                                            color = riskFg,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Moisture: ${aiAdvice.moistureDiagnosis}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Root Cause: ${aiAdvice.likelyRootCause}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = "Action: ${aiAdvice.recommendedAction}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = "Retest Plan: ${aiAdvice.retestPlan}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (aiAdvice.confidenceNote.isNotBlank()) {
+                                    Text(
+                                        text = "Note: ${aiAdvice.confidenceNote}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        actionText = buildString {
+                                            append(aiAdvice.recommendedAction)
+                                            if (aiAdvice.retestPlan.isNotBlank()) {
+                                                append("\nRetest Plan: ")
+                                                append(aiAdvice.retestPlan)
+                                            }
+                                        }
+                                        remarksText = buildString {
+                                            if (aiAdvice.suggestedRemarks.isNotBlank()) {
+                                                append(aiAdvice.suggestedRemarks)
+                                            } else {
+                                                append("Root Cause: ${aiAdvice.likelyRootCause}")
+                                            }
+                                            append(" [NCR Risk: ${aiAdvice.ncrRiskLevel}]")
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("apply_ai_draft_btn")
+                                ) {
+                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Apply Draft to Fields")
+                                }
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = actionText,
                         onValueChange = { actionText = it },
                         label = { Text("Corrective Action") },
                         minLines = 2,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("corrective_action_input")
                     )
                     OutlinedTextField(
                         value = remarksText,
                         onValueChange = { remarksText = it },
                         label = { Text("Remarks") },
                         minLines = 2,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("corrective_remarks_input")
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onSaveCorrectiveAction(target, actionText, remarksText)
-                    editingActionTarget = null
-                }) { Text("Save") }
+                Button(
+                    onClick = {
+                        onSaveCorrectiveAction(target, actionText, remarksText)
+                        editingActionTarget = null
+                        onClearCorrectiveActionAdvice()
+                    },
+                    modifier = Modifier.testTag("save_corrective_action_btn")
+                ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { editingActionTarget = null }) { Text("Cancel") }
+                TextButton(
+                    onClick = {
+                        editingActionTarget = null
+                        onClearCorrectiveActionAdvice()
+                    }
+                ) { Text("Cancel") }
             }
         )
     }

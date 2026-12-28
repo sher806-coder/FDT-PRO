@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AiAssistantRepository
+import com.example.data.AiCorrectiveActionAdvice
 import com.example.data.ColumnMapping
 import com.example.data.DataRepository
 import com.example.data.FdtRepository
@@ -199,6 +200,13 @@ sealed interface LabScanUiState {
         val sourceFileName: String? = null
     ) : LabScanUiState
     data class Error(val message: String) : LabScanUiState
+}
+
+sealed interface CorrectiveActionAiUiState {
+    data object Idle : CorrectiveActionAiUiState
+    data class Loading(val recordId: String) : CorrectiveActionAiUiState
+    data class Success(val recordId: String, val advice: AiCorrectiveActionAdvice) : CorrectiveActionAiUiState
+    data class Error(val recordId: String, val message: String) : CorrectiveActionAiUiState
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -430,6 +438,9 @@ class FdtViewModel(
 
     private val _labScanState = MutableStateFlow<LabScanUiState>(LabScanUiState.Idle)
     val labScanState: StateFlow<LabScanUiState> = _labScanState.asStateFlow()
+
+    private val _correctiveActionAiState = MutableStateFlow<CorrectiveActionAiUiState>(CorrectiveActionAiUiState.Idle)
+    val correctiveActionAiState: StateFlow<CorrectiveActionAiUiState> = _correctiveActionAiState.asStateFlow()
 
     private val _pendingNewEntryScanPrompt = MutableStateFlow(false)
     val pendingNewEntryScanPrompt: StateFlow<Boolean> = _pendingNewEntryScanPrompt.asStateFlow()
@@ -2205,6 +2216,34 @@ class FdtViewModel(
             res.onSuccess { _statusBanner.value = "Corrective action updated for ${record.senderRefNumber}." }
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Update failed." }
         }
+    }
+
+    fun requestCorrectiveActionAdvice(record: FdtRecord) {
+        val proj = activeProject.value
+        val allRecords = (recordsState.value as? DataUiState.Success)?.data ?: emptyList()
+        val specSummary = activeProjectSpecSummary.value
+        val targetKey = record.id.ifBlank { record.senderRefNumber }
+        _correctiveActionAiState.value = CorrectiveActionAiUiState.Loading(targetKey)
+        viewModelScope.launch {
+            val res = aiRepository.draftCorrectiveActionAdvice(
+                project = proj,
+                record = record,
+                allRecords = allRecords,
+                specSummary = specSummary
+            )
+            res.onSuccess { advice ->
+                _correctiveActionAiState.value = CorrectiveActionAiUiState.Success(targetKey, advice)
+            }.onFailure { err ->
+                _correctiveActionAiState.value = CorrectiveActionAiUiState.Error(
+                    recordId = targetKey,
+                    message = err.localizedMessage ?: "Failed to draft AI corrective action."
+                )
+            }
+        }
+    }
+
+    fun clearCorrectiveActionAdvice() {
+        _correctiveActionAiState.value = CorrectiveActionAiUiState.Idle
     }
 
     fun softDeleteRecord(record: FdtRecord, reason: String) {

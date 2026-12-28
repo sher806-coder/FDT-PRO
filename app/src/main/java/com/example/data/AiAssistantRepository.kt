@@ -18,13 +18,22 @@ import com.example.model.FdtTestSpot
 import com.example.model.WirEntry
 import com.example.model.WirStatus
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
@@ -98,6 +107,39 @@ data class ScannedLabReport(
     val confidenceScore: Double? = null,
     val uncertainFields: List<String> = emptyList(),
     val sourceFileName: String? = null
+)
+
+data class AiCorrectiveActionAdvice(
+    val likelyRootCause: String,
+    val moistureDiagnosis: String,
+    val ncrRiskLevel: String,
+    val recommendedAction: String,
+    val retestPlan: String,
+    val suggestedRemarks: String,
+    val confidenceNote: String
+)
+
+data class FailingSpotDiagnostic(
+    val spotLabel: String,
+    val compactionPct: Double?,
+    val requiredPct: Double?,
+    val compactionShortfall: Double?,
+    val moisturePct: Double?,
+    val omcPct: Double?,
+    val moistureDeltaVsOmc: Double?,
+    val moistureStatus: String
+)
+
+data class CorrectiveActionDiagnosticContext(
+    val targetRef: String,
+    val layerLabel: String,
+    val locationLabel: String,
+    val requiredPct: Double?,
+    val omcPct: Double?,
+    val failingSpotDiagnostics: List<FailingSpotDiagnostic>,
+    val repeatedSiblingFailureRefs: List<String>,
+    val specSummary: String?,
+    val promptSummary: String
 )
 
 class AiAssistantRepository {
@@ -346,6 +388,80 @@ class AiAssistantRepository {
                 responseSchema = labReportSchema
             }
         )
+    }
+
+    private val correctiveActionSchema = Schema.obj(
+        properties = mapOf(
+            "likelyRootCause" to Schema.string("Likely geotechnical root cause grounded in the compaction shortfall, moisture delta vs OMC, and repeat history"),
+            "moistureDiagnosis" to Schema.string("Short moisture condition summary (e.g., DRY of OMC by -3.2%, WET of OMC by +2.8%, Near OMC ±2.0%, or missing data)"),
+            "ncrRiskLevel" to Schema.enumeration(
+                values = listOf("LOW", "MEDIUM", "HIGH"),
+                description = "NCR escalation risk level: LOW, MEDIUM, or HIGH"
+            ),
+            "recommendedAction" to Schema.string("Concrete field corrective action plan for the site/contractor team"),
+            "retestPlan" to Schema.string("Recommended retest locations, spot count, and verification conditions"),
+            "suggestedRemarks" to Schema.string("Concise register remarks line ready to save with the record"),
+            "confidenceNote" to Schema.string("Note flagging missing inputs such as OMC, moisture content, spec threshold, or lab verification")
+        )
+    )
+
+    private fun correctiveActionConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = correctiveActionSchema
+        maxOutputTokens = 4096
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryCorrectiveActionModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = correctiveActionConfig(ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackCorrectiveActionModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = correctiveActionConfig(ThinkingLevel.MINIMAL)
+        )
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
     fun streamAssistantAnswer(
@@ -1025,7 +1141,201 @@ class AiAssistantRepository {
         return result
     }
 
+    internal fun buildCorrectiveActionDiagnostics(
+        project: FdtProject?,
+        record: FdtRecord,
+        allRecords: List<FdtRecord>,
+        specSummary: String? = null
+    ): CorrectiveActionDiagnosticContext {
+        val layerLabel = record.layerReference?.takeIf { it.isNotBlank() }
+            ?: record.layerRefNo?.takeIf { it.isNotBlank() }
+            ?: "Unspecified Layer"
+        val locationLabel = record.resolvedLocation()
+        val requiredPct = record.acceptanceThreshold
+            ?: FdtCalculations.resolveAcceptanceThreshold(project, record.layerReference)
+        val omcPct = record.omc
+
+        val targetSpots = record.spots.filter { it.resultEnum == FdtResult.FAIL }
+            .ifEmpty { record.spots }
+
+        val spotDiagnostics = targetSpots.mapIndexed { idx, spot ->
+            val label = buildString {
+                append(spot.spotChainage.ifBlank { "Spot ${idx + 1}" })
+                if (spot.spotPosition.isNotBlank()) append(" (${spot.spotPosition})")
+            }
+            val shortfall = if (spot.compactionPct != null && requiredPct != null) {
+                spot.compactionPct - requiredPct
+            } else null
+            val moistureDelta = if (spot.moistureContentPct != null && omcPct != null) {
+                spot.moistureContentPct - omcPct
+            } else null
+            val moistureStatus = when {
+                moistureDelta == null -> "Moisture / OMC unavailable"
+                moistureDelta < -2.0 -> "DRY of OMC (${formatSigned(moistureDelta)}%)"
+                moistureDelta > 2.0 -> "WET of OMC (${formatSigned(moistureDelta)}%)"
+                else -> "Near OMC ±2.0% (${formatSigned(moistureDelta)}%)"
+            }
+            FailingSpotDiagnostic(
+                spotLabel = label,
+                compactionPct = spot.compactionPct,
+                requiredPct = requiredPct,
+                compactionShortfall = shortfall,
+                moisturePct = spot.moistureContentPct,
+                omcPct = omcPct,
+                moistureDeltaVsOmc = moistureDelta,
+                moistureStatus = moistureStatus
+            )
+        }
+
+        val normalizedLayer = record.layerReference?.trim()?.lowercase().orEmpty()
+        val normalizedLocation = locationLabel.trim().lowercase()
+        val siblingFailures = allRecords.filter { other ->
+            val isSameRecord = (record.id.isNotBlank() && other.id == record.id) ||
+                (record.senderRefNumber.isNotBlank() && other.senderRefNumber.equals(record.senderRefNumber, ignoreCase = true))
+            if (isSameRecord || other.overallResultEnum != FdtResult.FAIL) return@filter false
+            val otherLayer = other.layerReference?.trim()?.lowercase().orEmpty()
+            val otherLoc = other.resolvedLocation().trim().lowercase()
+            val sameLayer = normalizedLayer.isNotBlank() && otherLayer == normalizedLayer
+            val sameLocation = normalizedLocation.isNotBlank() && normalizedLocation != "-" && otherLoc == normalizedLocation
+            sameLayer || sameLocation
+        }.map { it.senderRefNumber.ifBlank { it.id } }
+
+        val cleanSpec = specSummary?.trim()?.takeIf { it.isNotBlank() }
+        val promptSummary = buildString {
+            appendLine("FAILED FDT DIAGNOSTIC CONTEXT")
+            appendLine("Project: ${project?.projectName ?: "-"} | Contract: ${project?.contractNumber ?: "-"}")
+            appendLine("FDT Ref: ${record.senderRefNumber} | WIR: ${record.wirNumber ?: "-"} | Date: ${record.testingDate}")
+            appendLine("Location: $locationLabel | Side: ${record.side ?: "-"} | Package: ${record.packageName ?: "-"} | Road: ${record.roadStructure ?: "-"}")
+            appendLine("Layer: $layerLabel | Layer Ref No: ${record.layerRefNo ?: "-"} | Thickness (mm): ${record.layerThicknessMm ?: "-"}")
+            appendLine("Method: ${record.resolvedTestMethodLabel()} | MDD: ${record.mdd ?: "-"} | OMC: ${omcPct?.let { "$it%" } ?: "-"} | Required Compaction: ${requiredPct?.let { "$it%" } ?: "Not configured"}")
+            appendLine("Retest Count: ${record.retestCount} | Parent FDT: ${record.parentFdtRef ?: "-"} | Existing Remarks: ${record.remarks ?: "-"}")
+            if (spotDiagnostics.isEmpty()) {
+                appendLine("Failing Spots: None recorded yet (spot measurements missing).")
+            } else {
+                appendLine("Failing Spot Pre-Computed Diagnostics:")
+                spotDiagnostics.forEach { d ->
+                    val achievedStr = d.compactionPct?.let { String.format(Locale.US, "%.2f%%", it) } ?: "N/A"
+                    val shortStr = d.compactionShortfall?.let { "${formatSigned(it)}%" } ?: "N/A"
+                    val moistStr = d.moisturePct?.let { String.format(Locale.US, "%.2f%%", it) } ?: "N/A"
+                    appendLine("- ${d.spotLabel}: achieved=$achievedStr, shortfall=$shortStr, moisture=$moistStr, status=${d.moistureStatus}")
+                }
+            }
+            if (siblingFailures.isNotEmpty()) {
+                appendLine("Repeated Historical Failures (same layer/location): ${siblingFailures.joinToString(", ")} (${siblingFailures.size} sibling failure(s))")
+            } else {
+                appendLine("Repeated Historical Failures (same layer/location): None found")
+            }
+            if (cleanSpec != null) {
+                appendLine("Scanned Project Specification Summary:")
+                appendLine(cleanSpec)
+            } else {
+                appendLine("Scanned Project Specification Summary: Not provided")
+            }
+        }
+
+        return CorrectiveActionDiagnosticContext(
+            targetRef = record.senderRefNumber,
+            layerLabel = layerLabel,
+            locationLabel = locationLabel,
+            requiredPct = requiredPct,
+            omcPct = omcPct,
+            failingSpotDiagnostics = spotDiagnostics,
+            repeatedSiblingFailureRefs = siblingFailures,
+            specSummary = cleanSpec,
+            promptSummary = promptSummary
+        )
+    }
+
+    internal fun normalizeNcrRiskLevel(raw: String?): String = when (raw?.trim()?.uppercase(Locale.US)) {
+        "LOW" -> "LOW"
+        "HIGH" -> "HIGH"
+        "MEDIUM" -> "MEDIUM"
+        else -> "MEDIUM"
+    }
+
+    internal fun parseCorrectiveActionAdviceJson(rawJson: String): AiCorrectiveActionAdvice {
+        val root = JSONObject(rawJson)
+        return AiCorrectiveActionAdvice(
+            likelyRootCause = root.optString("likelyRootCause", "").trim()
+                .ifBlank { "Insufficient compaction energy or moisture deviation suspected." },
+            moistureDiagnosis = root.optString("moistureDiagnosis", "").trim()
+                .ifBlank { "Moisture vs OMC data incomplete." },
+            ncrRiskLevel = normalizeNcrRiskLevel(root.optNonBlankString("ncrRiskLevel")),
+            recommendedAction = root.optString("recommendedAction", "").trim()
+                .ifBlank { "Scarify, adjust moisture toward OMC, re-compact in compliant lifts, and request retest." },
+            retestPlan = root.optString("retestPlan", "").trim()
+                .ifBlank { "Perform retest across the failed chainage span after rework is complete." },
+            suggestedRemarks = root.optString("suggestedRemarks", "").trim(),
+            confidenceNote = root.optString("confidenceNote", "").trim()
+        )
+    }
+
+    suspend fun draftCorrectiveActionAdvice(
+        project: FdtProject?,
+        record: FdtRecord,
+        allRecords: List<FdtRecord>,
+        specSummary: String? = null
+    ): Result<AiCorrectiveActionAdvice> = withContext(Dispatchers.IO) {
+        try {
+            val diagnostics = buildCorrectiveActionDiagnostics(project, record, allRecords, specSummary)
+            val prompt = """
+                You are a senior Geotechnical QA/QC Engineer advising on a failed Field Density Test (FDT).
+                Use ONLY the pre-computed diagnostics below. Never invent missing test values.
+                If OMC, moisture, lift thickness, or compaction threshold is missing, explicitly flag that in confidenceNote.
+                Classify ncrRiskLevel strictly as LOW, MEDIUM, or HIGH (consider magnitude of compaction shortfall, moisture deviation, and repeated sibling failures).
+                Keep every field practical, concise, and ready for an engineer to review before saving.
+
+                ${diagnostics.promptSummary}
+            """.trimIndent()
+
+            val jsonText = runWithFallback(
+                primary = primaryCorrectiveActionModel,
+                fallback = fallbackCorrectiveActionModel
+            ) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
+            }
+            if (jsonText.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalStateException("AI returned an empty corrective action draft.")
+                )
+            }
+            Result.success(parseCorrectiveActionAdviceJson(jsonText))
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Corrective action AI draft timed out after fallback attempt", e)
+            Result.failure(
+                IllegalStateException("AI corrective action draft timed out. Please retry.")
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Corrective action AI draft failed", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun formatSigned(value: Double): String =
+        String.format(Locale.US, "%+.2f", value)
+
     private companion object {
         const val TAG = "AiAssistantRepo"
+        const val PRIMARY_TIMEOUT_MS = 25_000L
+        const val FALLBACK_TIMEOUT_MS = 35_000L
+        val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+        val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+        val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+            "unavailable",
+            "overloaded",
+            "high demand",
+            "resource exhausted",
+            "resource_exhausted",
+            "quota",
+            "rate limit",
+            "too many requests",
+            "deadline exceeded"
+        )
     }
 }

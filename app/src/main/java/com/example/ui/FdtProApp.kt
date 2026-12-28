@@ -336,6 +336,7 @@ private fun FdtAuthenticatedShell(
     val pendingNewEntryScanPrompt by viewModel.pendingNewEntryScanPrompt.collectAsStateWithLifecycle()
     val requestScanState by viewModel.requestScanState.collectAsStateWithLifecycle()
     val labScanState by viewModel.labScanState.collectAsStateWithLifecycle()
+    val correctiveActionAiState by viewModel.correctiveActionAiState.collectAsStateWithLifecycle()
     val pendingLabUploadRecord by viewModel.pendingLabReportUploadPrompt.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val importBatches by viewModel.importBatches.collectAsStateWithLifecycle()
@@ -865,6 +866,9 @@ private fun FdtAuthenticatedShell(
                                 currentDest = FdtDestination.ENTRY
                             },
                             onSaveCorrectiveAction = viewModel::updateCorrectiveAction,
+                            correctiveActionAiState = correctiveActionAiState,
+                            onRequestCorrectiveActionAdvice = viewModel::requestCorrectiveActionAdvice,
+                            onClearCorrectiveActionAdvice = viewModel::clearCorrectiveActionAdvice,
                             onSoftDeleteFdt = viewModel::softDeleteRecord,
                             onExportSinglePdf = { rec ->
                                 viewModel.generateSingleFdtPdf(context, rec)

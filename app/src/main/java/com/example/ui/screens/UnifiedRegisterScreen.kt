@@ -16,6 +16,7 @@ import com.example.model.FdtProject
 import com.example.model.FdtRecord
 import com.example.model.LabReportStatus
 import com.example.model.OriginalVerificationStatus
+import com.example.ui.CorrectiveActionAiUiState
 import com.example.ui.LabScanUiState
 
 enum class UnifiedRegisterTab(
@@ -48,6 +49,9 @@ fun UnifiedRegisterScreen(
     onEditFdt: (FdtRecord) -> Unit,
     onRetestFdt: (FdtRecord) -> Unit,
     onSaveCorrectiveAction: (FdtRecord, String, String) -> Unit = { _, _, _ -> },
+    correctiveActionAiState: CorrectiveActionAiUiState = CorrectiveActionAiUiState.Idle,
+    onRequestCorrectiveActionAdvice: (FdtRecord) -> Unit = {},
+    onClearCorrectiveActionAdvice: () -> Unit = {},
     onSoftDeleteFdt: (FdtRecord, String) -> Unit,
     onExportSinglePdf: (FdtRecord) -> Unit,
     onPrintSinglePdf: (FdtRecord) -> Unit,
@@ -141,7 +145,10 @@ fun UnifiedRegisterScreen(
                 userId = userId,
                 onCreateRetest = onRetestFdt,
                 onNewDeepTest = onNewDeepTest,
-                onSaveCorrectiveAction = onSaveCorrectiveAction
+                onSaveCorrectiveAction = onSaveCorrectiveAction,
+                correctiveActionAiState = correctiveActionAiState,
+                onRequestCorrectiveActionAdvice = onRequestCorrectiveActionAdvice,
+                onClearCorrectiveActionAdvice = onClearCorrectiveActionAdvice
             )
         }
     }
