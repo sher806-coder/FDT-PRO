@@ -1,0 +1,271 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.domain.FdtCalculations
+import com.example.model.FdtProject
+import com.example.model.FdtRecord
+import com.example.model.FdtResult
+import com.example.model.FdtTestCategory
+import com.example.ui.components.CategoryBadge
+import com.example.ui.components.ResultBadge
+import com.example.ui.theme.FailRed
+import com.example.ui.theme.PendingOrange
+
+@Composable
+fun FailedRetestScreen(
+    project: FdtProject?,
+    records: List<FdtRecord>,
+    userId: String,
+    onCreateRetest: (FdtRecord) -> Unit,
+    onNewDeepTest: () -> Unit,
+    onSaveCorrectiveAction: (FdtRecord, String, String) -> Unit
+) {
+    if (project == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Select or create a project to manage Failed FDTs & Retests.")
+        }
+        return
+    }
+
+    val role = project.roleFor(userId)
+    var tabIndex by remember { mutableIntStateOf(0) }
+    var editingActionTarget by remember { mutableStateOf<FdtRecord?>(null) }
+    var actionText by remember { mutableStateOf("") }
+    var remarksText by remember { mutableStateOf("") }
+
+    val failedList = remember(records) { records.filter { it.overallResultEnum == FdtResult.FAIL } }
+    val retestList = remember(records) { records.filter { it.testCategoryEnum == FdtTestCategory.RETEST } }
+    val deepTestList = remember(records) { records.filter { it.testCategoryEnum == FdtTestCategory.DEEP_TEST } }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = tabIndex) {
+            Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Failed (${failedList.size})") })
+            Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Retests (${retestList.size})") })
+            Tab(selected = tabIndex == 2, onClick = { tabIndex = 2 }, text = { Text("Deep Tests (${deepTestList.size})") })
+        }
+
+        val displayed = when (tabIndex) {
+            0 -> failedList
+            1 -> retestList
+            else -> deepTestList
+        }
+
+        if (tabIndex == 2 && role.canEditFdt) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Button(onClick = onNewDeepTest, modifier = Modifier.testTag("new_deep_test_btn")) {
+                    Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Log Deep Test")
+                }
+            }
+        }
+
+        if (displayed.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = when (tabIndex) {
+                        0 -> "No failed FDT records in this project."
+                        1 -> "No retest FDT records logged yet."
+                        else -> "No deep test FDT records logged yet."
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(displayed, key = { it.id }) { rec ->
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(
+                            1.dp,
+                            if (rec.overallResultEnum == FdtResult.FAIL) FailRed.copy(alpha = 0.4f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = rec.senderRefNumber,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        CategoryBadge(rec.testCategoryEnum)
+                                    }
+                                    Text(
+                                        text = "${rec.testingDate} • ${rec.packageName ?: "-"} • ${rec.layerReference ?: "-"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Location: ${rec.resolvedLocation()} (${rec.side ?: "-"})",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                                ResultBadge(rec.overallResultEnum)
+                            }
+
+                            if (!rec.parentFdtRef.isNullOrBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Linked to Original Failed FDT: ${rec.parentFdtRef}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = PendingOrange
+                                )
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+                            rec.spots.filter { it.resultEnum == FdtResult.FAIL || tabIndex != 0 }.forEach { s ->
+                                Text(
+                                    text = "• Spot Ch ${s.spotChainage} (${s.spotPosition}): ${FdtCalculations.formatPercent(s.compactionPct)} [${s.result}]",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (s.resultEnum == FdtResult.FAIL) FailRed else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            if (!rec.correctiveAction.isNullOrBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Corrective Action: ${rec.correctiveAction}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            if (!rec.remarks.isNullOrBlank()) {
+                                Text(
+                                    text = "Remarks: ${rec.remarks}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (role.canEditFdt && rec.overallResultEnum == FdtResult.FAIL) {
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            editingActionTarget = rec
+                                            actionText = rec.correctiveAction.orEmpty()
+                                            remarksText = rec.remarks.orEmpty()
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Corrective Action")
+                                    }
+                                    Button(
+                                        onClick = { onCreateRetest(rec) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("create_retest_${rec.senderRefNumber}")
+                                    ) {
+                                        Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Create Retest (${rec.retestCount})")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingActionTarget != null) {
+        val target = editingActionTarget!!
+        AlertDialog(
+            onDismissRequest = { editingActionTarget = null },
+            title = { Text("Corrective Action — ${target.senderRefNumber}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = actionText,
+                        onValueChange = { actionText = it },
+                        label = { Text("Corrective Action") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = remarksText,
+                        onValueChange = { remarksText = it },
+                        label = { Text("Remarks") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onSaveCorrectiveAction(target, actionText, remarksText)
+                    editingActionTarget = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingActionTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+}

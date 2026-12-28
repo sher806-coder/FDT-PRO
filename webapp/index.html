@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0D253F">
+  <title>FDT Pro — Standalone QA/QC Web App</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="brand">
+        <div class="brand-badge">FDT</div>
+        <div>
+          <div class="brand-title">FDT Pro Web</div>
+          <div class="brand-sub">QA/QC Compaction Suite</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="dashboard" type="button">Dashboard</button>
+        <button class="nav-btn" data-tab="register" type="button">FDT Register</button>
+        <button class="nav-btn" data-tab="entry" type="button">New FDT Entry</button>
+        <button class="nav-btn" data-tab="wetcalc" type="button">Wet Density Calc</button>
+        <button class="nav-btn" data-tab="materials" type="button">Materials &amp; Lab</button>
+        <button class="nav-btn" data-tab="trends" type="button">Trends &amp; Proctor</button>
+        <button class="nav-btn" data-tab="project" type="button">Project &amp; Sync</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-pill" id="sidebarSyncStatus">Offline Local Storage Ready</div>
+        <button class="btn green full" id="quickExportJsonBtn" type="button">Export Sync JSON</button>
+        <label class="btn outline full file-trigger">
+          Import Sync JSON
+          <input id="quickImportJsonInput" type="file" accept=".json,application/json">
+        </label>
+      </div>
+    </aside>
+
+    <div class="content-area">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Dashboard</h1>
+          <div class="topbar-sub" id="projectSubtitle">Configure your project in Project &amp; Sync</div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn outline" id="printReportBtn" type="button">Print / PDF</button>
+          <button class="btn" id="newFdtTopBtn" type="button">+ New FDT</button>
+        </div>
+      </header>
+
+      <div id="statusToast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- Print / Report Header (also visible as compact summary on Dashboard) -->
+      <section class="print-header" id="partyHeader"></section>
+      <div class="template-banner hidden" id="templateBanner"></div>
+
+      <main class="main-container">
+        <!-- 1. DASHBOARD -->
+        <section class="tab-panel active" id="tab-dashboard">
+          <div class="kpi-grid" id="dashboardKpis"></div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head">
+                <h2>Proctor Compaction Curve Snapshot</h2>
+                <button class="btn link" data-goto="trends" type="button">Full Trends</button>
+              </div>
+              <canvas id="dashProctorCanvas" width="640" height="240" class="chart-canvas"></canvas>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Document &amp; Lab Readiness</h2>
+                <button class="btn link" data-goto="materials" type="button">Materials Hub</button>
+              </div>
+              <div id="docReadinessList" class="stat-list"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Recent FDT Tests</h2>
+              <button class="btn link" data-goto="register" type="button">Open Register</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ref No.</th>
+                    <th>Mat. Serial</th>
+                    <th>Date</th>
+                    <th>Standard</th>
+                    <th>Material</th>
+                    <th>Location</th>
+                    <th>Dry (g/cc)</th>
+                    <th>Comp. %</th>
+                    <th>Result</th>
+                  </tr>
+                </thead>
+                <tbody id="recentFdtBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. FDT REGISTER -->
+        <section class="tab-panel" id="tab-register">
+          <div class="card">
+            <div class="toolbar">
+              <input id="regSearch" class="search-input" placeholder="Search ref, chainage, material, quality report...">
+              <select id="regStdFilter">
+                <option value="ALL">All Standards</option>
+                <option value="ASTM">ASTM</option>
+                <option value="BS EN">BS EN</option>
+              </select>
+              <select id="regResultFilter">
+                <option value="ALL">All Results</option>
+                <option value="PASS">PASS</option>
+                <option value="FAIL">FAIL</option>
+                <option value="PENDING">PENDING</option>
+              </select>
+              <button class="btn outline" id="exportCsvBtn" type="button">Export CSV</button>
+            </div>
+            <div class="chip-row" id="regMaterialChips"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ref</th>
+                    <th>Mat. Serial</th>
+                    <th>Date</th>
+                    <th>Standard</th>
+                    <th>Material</th>
+                    <th>Location</th>
+                    <th>Wet</th>
+                    <th>Moist %</th>
+                    <th>Dry</th>
+                    <th>MDD</th>
+                    <th>Comp. %</th>
+                    <th>Quality Rpt</th>
+                    <th>Doc Status</th>
+                    <th>Result</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="registerBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. NEW / EDIT FDT ENTRY -->
+        <section class="tab-panel" id="tab-entry">
+          <div class="card">
+            <div class="card-head">
+              <h2 id="entryHeading">Record Field Density Test (FDT)</h2>
+              <span class="badge" id="nextSerialPreview">Auto Mat. Serial</span>
+            </div>
+            <form id="fdtEntryForm" class="form-grid">
+              <label>FDT Reference No. *
+                <input id="entryRef" required placeholder="e.g. FDT-004">
+              </label>
+              <label>Test Date *
+                <input id="entryDate" type="date" required>
+              </label>
+              <label>Testing Standard *
+                <select id="entryStd">
+                  <option value="ASTM D1556">ASTM D1556 (Sand Cone)</option>
+                  <option value="BS EN 1377-9">BS EN 1377-9 (Sand Replacement)</option>
+                </select>
+              </label>
+              <label>Material / Layer *
+                <select id="entryMaterial">
+                  <option value="Embankment">Embankment (EMB)</option>
+                  <option value="Backfilling">Backfilling (BF)</option>
+                  <option value="Subbase">Subbase (SB)</option>
+                  <option value="Road Base">Road Base (RB)</option>
+                  <option value="Wet Mix">Wet Mix Macadam (WMM)</option>
+                  <option value="Subgrade">Subgrade (SG)</option>
+                  <option value="Other">Other Material</option>
+                </select>
+              </label>
+              <label>WIR / Request No.
+                <input id="entryWir" placeholder="e.g. WIR-2026-014">
+              </label>
+              <label>Location / Chainage *
+                <input id="entryLocation" required placeholder="e.g. Ch 1+250 CL">
+              </label>
+              <label>Wet Density (g/cc)
+                <input id="entryWet" type="number" step="0.001" placeholder="e.g. 2.285">
+              </label>
+              <label>Moisture Content (%)
+                <input id="entryMoist" type="number" step="0.1" placeholder="e.g. 7.8">
+              </label>
+              <label>Lab MDD (g/cc)
+                <input id="entryMdd" type="number" step="0.001" placeholder="e.g. 2.180">
+              </label>
+              <label>Lab OMC (%)
+                <input id="entryOmc" type="number" step="0.1" placeholder="e.g. 8.5">
+              </label>
+              <label>Required Compaction (%)
+                <input id="entryReqPct" type="number" step="0.1" value="95.0">
+              </label>
+              <label>Quality Test Report Ref
+                <input id="entryQualityRef" placeholder="e.g. MTR-001 / LAB-88">
+              </label>
+              <label>Laboratory Name
+                <input id="entryLabName" placeholder="e.g. Gulf Geotechnical Lab">
+              </label>
+              <label>Lab Report No.
+                <input id="entryLabReportNo" placeholder="e.g. LR-2026-102">
+              </label>
+              <label>Soft Copy Status
+                <select id="entrySoftCopy">
+                  <option value="Pending">Pending</option>
+                  <option value="Received">Received</option>
+                </select>
+              </label>
+              <label>Original Hard Copy Status
+                <select id="entryOrigCopy">
+                  <option value="Pending">Pending</option>
+                  <option value="Received">Received</option>
+                  <option value="Verified">Verified</option>
+                </select>
+              </label>
+              <label class="span-full">Remarks
+                <input id="entryRemarks" placeholder="Consultant remarks, layer lift, or retest reference">
+              </label>
+
+              <div class="live-calc span-full" id="entryLiveCalc">
+                Enter Wet Density, Moisture %, and Lab MDD to auto-compute Dry Density, Compaction %, and PASS/FAIL.
+              </div>
+
+              <div class="form-actions span-full">
+                <button class="btn" type="submit">Save FDT Record</button>
+                <button class="btn outline" id="clearEntryBtn" type="button">Clear Form</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- 4. INSIDE WET DENSITY CALCULATOR -->
+        <section class="tab-panel" id="tab-wetcalc">
+          <div class="two-col">
+            <div class="card">
+              <h2>Sand Cone Wet Density &amp; Hole Volume</h2>
+              <div class="form-grid">
+                <label>Wet Soil from Hole (g)
+                  <input id="calcWetSoil" type="number" step="0.1" placeholder="e.g. 3120">
+                </label>
+                <label>Sand Before Test (g)
+                  <input id="calcSandBefore" type="number" step="0.1" placeholder="e.g. 5850">
+                </label>
+                <label>Sand After Test (g)
+                  <input id="calcSandAfter" type="number" step="0.1" placeholder="e.g. 3380">
+                </label>
+                <label>Cone Sand Mass (g)
+                  <input id="calcConeMass" type="number" step="0.1" value="425">
+                </label>
+                <label>Bulk Density of Sand (g/cc)
+                  <input id="calcSandBulk" type="number" step="0.001" value="1.420">
+                </label>
+                <label>Direct Hole Volume (cc, optional)
+                  <input id="calcDirectVol" type="number" step="0.1" placeholder="Overrides sand cone">
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2>Moisture Content Tin &amp; Proctor Check</h2>
+              <div class="form-grid">
+                <label>Tin Weight (g)
+                  <input id="calcTinWt" type="number" step="0.01" placeholder="e.g. 32.50">
+                </label>
+                <label>Wet Soil + Tin (g)
+                  <input id="calcWetTin" type="number" step="0.01" placeholder="e.g. 248.00">
+                </label>
+                <label>Dry Soil + Tin (g)
+                  <input id="calcDryTin" type="number" step="0.01" placeholder="e.g. 232.10">
+                </label>
+                <label>Direct Moisture % (optional)
+                  <input id="calcDirectMoist" type="number" step="0.1" placeholder="Overrides tin weights">
+                </label>
+                <label>Lab MDD (g/cc)
+                  <input id="calcMdd" type="number" step="0.001" value="2.180">
+                </label>
+                <label>Required Compaction (%)
+                  <input id="calcReq" type="number" step="0.1" value="95.0">
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="kpi-grid" id="calcOutputs"></div>
+            <div class="form-actions" style="margin-top:12px">
+              <button class="btn" id="sendCalcToEntryBtn" type="button">Send Results to New FDT Entry</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. MATERIALS & LAB QUALITY REGISTER -->
+        <section class="tab-panel" id="tab-materials">
+          <div class="card">
+            <h2>Raise Material Testing Request / Quality Report</h2>
+            <form id="mtrForm" class="form-grid">
+              <label>Request No. *
+                <input id="mtrNo" required placeholder="e.g. MTR-003">
+              </label>
+              <label>Material Name *
+                <select id="mtrMaterial">
+                  <option value="Embankment">Embankment</option>
+                  <option value="Backfilling">Backfilling</option>
+                  <option value="Subbase">Subbase</option>
+                  <option value="Road Base">Road Base</option>
+                  <option value="Wet Mix">Wet Mix Macadam</option>
+                  <option value="Subgrade">Subgrade</option>
+                  <option value="Concrete / Aggregate">Concrete / Aggregate (Non-FDT)</option>
+                </select>
+              </label>
+              <label>Testing Standard
+                <select id="mtrStd">
+                  <option value="ASTM">ASTM</option>
+                  <option value="BS_EN">BS EN</option>
+                </select>
+              </label>
+              <label>Scope
+                <select id="mtrRelated">
+                  <option value="true">FDT-Related Material</option>
+                  <option value="false">General Material</option>
+                </select>
+              </label>
+              <label>Lab Report No.
+                <input id="mtrReportNo" placeholder="e.g. QC-2026-044">
+              </label>
+              <label>MDD (g/cc)
+                <input id="mtrMdd" type="number" step="0.001" placeholder="e.g. 2.210">
+              </label>
+              <label>OMC (%)
+                <input id="mtrOmc" type="number" step="0.1" placeholder="e.g. 7.9">
+              </label>
+              <label>Status
+                <select id="mtrStatus">
+                  <option value="REQUESTED">Requested</option>
+                  <option value="IN_LAB">In Lab</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="REJECTED">Rejected</option>
+                </select>
+              </label>
+              <div class="form-actions span-full">
+                <button class="btn" type="submit">Save Material Request</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Material Quality Register (FDT Materials)</h2>
+              <label class="inline-check">
+                <input id="mtrOnlyFdtToggle" type="checkbox" checked> Show FDT-Related Materials Only
+              </label>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Request No.</th>
+                    <th>Material</th>
+                    <th>Standard</th>
+                    <th>FDT Related</th>
+                    <th>Lab Report No.</th>
+                    <th>MDD</th>
+                    <th>OMC %</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="mtrBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. TRENDS & PROCTOR CURVE -->
+        <section class="tab-panel" id="tab-trends">
+          <div class="card">
+            <div class="card-head">
+              <h2>Proctor Compaction Curve (MDD &amp; OMC vs. Field Results)</h2>
+              <select id="trendMaterialFilter">
+                <option value="ALL">All Materials</option>
+              </select>
+            </div>
+            <canvas id="fullProctorCanvas" width="980" height="300" class="chart-canvas"></canvas>
+          </div>
+          <div class="card">
+            <h2>Separate Graphs per Material</h2>
+            <div id="perMaterialGraphs" class="two-col"></div>
+          </div>
+        </section>
+
+        <!-- 7. PROJECT SETTINGS, 4 LOGOS & TWO-WAY SYNC -->
+        <section class="tab-panel" id="tab-project">
+          <div class="card">
+            <h2>Project Details &amp; Consultant Sample Request Notes</h2>
+            <form id="projectForm" class="form-grid">
+              <label>Project Name
+                <input id="projName" placeholder="e.g. Ring Road Package 2">
+              </label>
+              <label>Contract Number
+                <input id="projContract" placeholder="e.g. CT-2026-004">
+              </label>
+              <label>Location
+                <input id="projLocation" placeholder="e.g. Sector 4 Highway">
+              </label>
+              <label>Client / Employer
+                <input id="projEmployer" placeholder="Employer Name">
+              </label>
+              <label>Consultant
+                <input id="projConsultant" placeholder="Consultant Name">
+              </label>
+              <label>Main Contractor
+                <input id="projContractor" placeholder="Main Contractor Name">
+              </label>
+              <label>Sub-Contractor
+                <input id="projSubContractor" placeholder="Sub-Contractor Name">
+              </label>
+              <label>Consultant Request Form Ref
+                <input id="projTemplateFile" placeholder="e.g. QA-FDT-04.pdf">
+              </label>
+              <label class="span-full">Consultant Request Structure Notes
+                <input id="projTemplateNotes" placeholder="e.g. Use 4-logo header and chainage offset grid">
+              </label>
+              <div class="form-actions span-full">
+                <button class="btn" type="submit">Save Project Settings</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>Company Logos (Client, Consultant, Main &amp; Sub-Contractor)</h2>
+            <div class="logo-grid" id="logoUploadGrid"></div>
+          </div>
+
+          <div class="card">
+            <h2>Two-Way Android Sync &amp; Non-Destructive Protection</h2>
+            <p class="muted">All data is stored locally in your browser without delete buttons for projects. Export a Sync JSON to merge into the FDT Pro Android app, or import a Sync JSON exported from Android.</p>
+            <div class="form-actions">
+              <button class="btn green" id="syncExportBtn" type="button">Export Sync JSON (.json)</button>
+              <label class="btn outline file-trigger">
+                Import Sync JSON (.json)
+                <input id="syncImportInput" type="file" accept=".json,application/json">
+              </label>
+              <button class="btn outline" id="syncExportCsvBtn" type="button">Export Register CSV</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "FDT Pro Web — QA/QC Compaction Suite",
+  "short_name": "FDT Pro",
+  "description": "Standalone offline-capable Field Density Test register, Sand Cone wet/dry density calculator, Proctor curves, and two-way Android Sync JSON companion.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F3F6FA",
+  "theme_color": "#0D253F",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%230D253F'/%3E%3Crect x='22' y='22' width='148' height='148' rx='24' fill='%231D5FA7'/%3E%3Ctext x='96' y='114' text-anchor='middle' font-family='system-ui,sans-serif' font-size='58' font-weight='800' fill='%23FFFFFF'%3EFDT%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230D253F'/%3E%3Crect x='56' y='56' width='400' height='400' rx='64' fill='%231D5FA7'/%3E%3Ctext x='256' y='302' text-anchor='middle' font-family='system-ui,sans-serif' font-size='154' font-weight='800' fill='%23FFFFFF'%3EFDT%3C/text%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

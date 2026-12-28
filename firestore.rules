@@ -1,0 +1,623 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function optStr(data, key, maxLen) {
+      let val = data.get(key, '');
+      return val is string && val.size() <= maxLen;
+    }
+
+    function optNum(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             optStr(data, 'photoUrl', 500) &&
+             optStr(data, 'roleTitle', 80) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function projectData(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data;
+    }
+
+    function isProjectMember(projectId) {
+      return isSignedIn() && request.auth.uid in projectData(projectId).memberUids;
+    }
+
+    function hasProjectRole(projectId, roles) {
+      let proj = projectData(projectId);
+      return request.auth.uid in proj.memberUids &&
+             (proj.ownerUid == request.auth.uid || proj.memberRoles[request.auth.uid] in roles);
+    }
+
+    function hasVerifiedEmailInList(listData) {
+      return isSignedIn() &&
+             request.auth.token.email is string &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email.lower() in listData;
+    }
+
+    function isBoundedStrList(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    function isValidProject(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             optStr(data, 'ownerEmail', 200) &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             isBoundedStrList(data, 'memberEmails', 25) &&
+             data.ownerUid in data.memberUids &&
+             data.memberRoles is map &&
+             data.memberRoles[data.ownerUid] == 'Administrator' &&
+             data.projectName is string && data.projectName.size() >= 2 && data.projectName.size() <= 200 &&
+             data.contractNumber is string && data.contractNumber.size() >= 1 && data.contractNumber.size() <= 100 &&
+             data.get('employer', '') is string &&
+             data.get('consultant', '') is string &&
+             data.get('contractor', '') is string &&
+             data.get('subContractor', '') is string &&
+             data.get('location', '') is string &&
+             data.get('startDate', '') is string &&
+             data.get('completionDate', '') is string &&
+             data.get('description', '') is string &&
+             data.get('active', true) is bool &&
+             data.get('logoDataUri', '') is string &&
+             data.get('employerLogoDataUri', '') is string &&
+             data.get('consultantLogoDataUri', '') is string &&
+             data.get('contractorLogoDataUri', '') is string &&
+             data.get('subContractorLogoDataUri', '') is string &&
+             data.get('consultantRequestTemplateFileName', '') is string &&
+             data.get('consultantRequestTemplateMimeType', '') is string &&
+             data.get('consultantRequestTemplateDataUri', '') is string &&
+             data.get('consultantRequestTemplateNotes', '') is string &&
+             data.get('preparedByName', '') is string &&
+             data.get('preparedBySignatureDataUri', '') is string &&
+             data.get('checkedByName', '') is string &&
+             data.get('approvedByName', '') is string &&
+             data.get('projectDocuments', []).size() <= 25 &&
+             data.refPrefix is string && data.refPrefix.size() >= 1 && data.refPrefix.size() <= 40 &&
+             data.nextRefSequence is int && data.nextRefSequence >= 1 && data.nextRefSequence <= 10000000 &&
+             data.get('materialSerialCounters', {}) is map &&
+             optNum(data, 'defaultAcceptanceCriteria', 50.0, 120.0) &&
+             data.get('layerAcceptanceCriteria', {}) is map &&
+             data.get('packageOptions', []).size() <= 50 &&
+             data.get('roadOptions', []).size() <= 50 &&
+             data.get('layerOptions', []).size() <= 50 &&
+             data.get('sideOptions', []).size() <= 20 &&
+             data.get('spotPositionOptions', []).size() <= 20 &&
+             data.get('chainageAssignments', {}) is map &&
+             data.get('chainageAssignments', {}).size() <= 40 &&
+             data.archived is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFdtRecord(projectId) {
+      let data = request.resource.data;
+      return data.projectId == projectId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             data.serialNumber is int && data.serialNumber >= 0 && data.serialNumber <= 10000000 &&
+             data.testingDate is string && data.testingDate.size() >= 1 && data.testingDate.size() <= 40 &&
+             data.senderRefNumber is string && data.senderRefNumber.size() >= 1 && data.senderRefNumber.size() <= 100 &&
+             (!('materialSerialNumber' in data) || (data.materialSerialNumber is int && data.materialSerialNumber >= 0 && data.materialSerialNumber <= 10000000)) &&
+             optStr(data, 'materialSerialLabel', 60) &&
+             optStr(data, 'qualityTestReportRef', 120) &&
+             optNum(data, 'mdd', 0.0, 10.0) &&
+             optNum(data, 'omc', 0.0, 100.0) &&
+             optNum(data, 'acceptanceThreshold', 50.0, 120.0) &&
+             data.overallResult in ['PASS', 'FAIL', 'PENDING', 'CANCELLED', 'MANUAL'] &&
+             data.testCategory in ['REGULAR', 'RETEST', 'DEEP_TEST'] &&
+             data.status in ['DRAFT', 'SAVED', 'SUBMITTED', 'REVIEWED', 'CANCELLED'] &&
+             data.spots is list && data.spots.size() <= 50 &&
+             (data.spots.size() == 0 || data.spots[0] is map) &&
+             (!('sitePhotos' in data) || (data.sitePhotos is list && data.sitePhotos.size() <= 20 && (data.sitePhotos.size() == 0 || data.sitePhotos[0] is map))) &&
+             (!('labReportStatus' in data) || data.labReportStatus in ['PENDING', 'RECEIVED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED']) &&
+             (!('consultantApprovalStatus' in data) || data.consultantApprovalStatus in ['PENDING', 'APPROVED', 'REJECTED', 'REVISE_RESUBMIT']) &&
+             (!('softCopyReceived' in data) || data.softCopyReceived is bool) &&
+             (!('originalHardCopyStatus' in data) || data.originalHardCopyStatus in ['NO', 'PENDING', 'YES']) &&
+             (!('originalHardCopyStatus' in data) || data.originalHardCopyStatus != 'YES' || (
+               data.originalReceivedBy is string && data.originalReceivedBy.size() >= 1 &&
+               ((data.originalScanAttachmentId is string && data.originalScanAttachmentId.size() >= 1) ||
+                (data.originalScanFileName is string && data.originalScanFileName.size() >= 1))
+             )) &&
+             (!('originalVerificationStatus' in data) || data.originalVerificationStatus in ['NOT_APPLICABLE', 'AWAITING_VERIFICATION', 'VERIFIED', 'REJECTED']) &&
+             (!('docControlStatus' in data) || data.docControlStatus in ['MISSING_SOFT_COPY', 'SOFT_COPY_RECEIVED_ORIGINAL_PENDING', 'ORIGINAL_RECEIVED_SCANNED_RECORDED', 'VERIFIED_ARCHIVED']) &&
+             data.archived is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data, projectId) {
+      return data.projectId == projectId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 60 &&
+             data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
+             data.actorUid is string && data.actorUid == request.auth.uid &&
+             optStr(data, 'previousSummary', 1000) &&
+             optStr(data, 'newSummary', 1000) &&
+             optStr(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidImportBatch(data, projectId) {
+      return data.projectId == projectId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+             data.fileType is string && data.fileType.size() >= 1 && data.fileType.size() <= 30 &&
+             data.importKind is string && data.importKind.size() >= 1 && data.importKind.size() <= 40 &&
+             data.importedCount is int && data.importedCount >= 0 &&
+             data.importedBy is string && data.importedBy == request.auth.uid &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidWirEntry(data, projectId) {
+      return data.projectId == projectId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             data.wirNumber is string && data.wirNumber.size() >= 1 && data.wirNumber.size() <= 100 &&
+             data.materialCategory is string && data.materialCategory.size() >= 1 && data.materialCategory.size() <= 80 &&
+             data.fdtRequired is bool &&
+             data.status in ['PENDING_FDT', 'FDT_LOGGED', 'NOT_REQUIRED'] &&
+             optStr(data, 'notes', 500) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMaterialTestingRequest(projectId) {
+      let data = request.resource.data;
+      return data.projectId == projectId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 25 &&
+             data.serialNumber is int && data.serialNumber >= 0 && data.serialNumber <= 10000000 &&
+             data.requestNumber is string && data.requestNumber.size() >= 1 && data.requestNumber.size() <= 100 &&
+             data.requestDate is string && data.requestDate.size() >= 1 && data.requestDate.size() <= 40 &&
+             data.materialName is string && data.materialName.size() >= 1 && data.materialName.size() <= 140 &&
+             data.requestScope in ['ALL_MATERIALS', 'AS_PER_REQUIREMENTS'] &&
+             data.relatedToFdt is bool &&
+             data.testMethodStandard in ['ASTM', 'BSEN'] &&
+             data.requiredTests is list && data.requiredTests.size() <= 20 &&
+             (data.requiredTests.size() == 0 || data.requiredTests[0] is string) &&
+             optStr(data, 'projectRequirementNotes', 600) &&
+             optStr(data, 'laboratoryName', 140) &&
+             optStr(data, 'labReportNumber', 100) &&
+             optNum(data, 'mddValue', 0.0, 10.0) &&
+             optNum(data, 'omcValue', 0.0, 100.0) &&
+             optNum(data, 'cbrValue', 0.0, 500.0) &&
+             data.status in ['REQUESTED', 'SAMPLE_COLLECTED', 'IN_LAB', 'COMPLETED_PASS', 'COMPLETED_FAIL'] &&
+             data.softCopyReceived is bool &&
+             data.originalReceived is bool &&
+             optStr(data, 'remarks', 800) &&
+             data.archived is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+                       incoming().keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'roleTitle', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+      allow update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'roleTitle', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) &&
+                    (request.auth.uid in existing().memberUids ||
+                     hasVerifiedEmailInList(existing().get('memberEmails', [])));
+      allow list: if isSignedIn() &&
+                     (request.auth.uid in resource.data.memberUids ||
+                      hasVerifiedEmailInList(resource.data.get('memberEmails', [])));
+
+      allow create: if isSignedIn() && isValidId(projectId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().archived == false &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'memberUids', 'memberRoles', 'projectName', 'contractNumber',
+                         'refPrefix', 'nextRefSequence', 'archived', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerEmail', 'memberUids', 'memberEmails', 'memberRoles', 'projectName', 'contractNumber',
+                         'employer', 'consultant', 'contractor', 'subContractor', 'location', 'startDate', 'completionDate',
+                         'description', 'active', 'logoDataUri', 'employerLogoDataUri',
+                         'consultantLogoDataUri', 'contractorLogoDataUri', 'subContractorLogoDataUri',
+                         'consultantRequestTemplateFileName', 'consultantRequestTemplateMimeType',
+                         'consultantRequestTemplateDataUri', 'consultantRequestTemplateNotes',
+                         'preparedByName', 'preparedBySignatureDataUri', 'checkedByName', 'approvedByName',
+                         'projectDocuments', 'refPrefix', 'nextRefSequence', 'materialSerialCounters',
+                         'defaultAcceptanceCriteria', 'layerAcceptanceCriteria',
+                         'packageOptions', 'roadOptions', 'layerOptions', 'sideOptions', 'spotPositionOptions',
+                         'chainageAssignments', 'archived', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProject(incoming());
+
+      allow update: if isSignedIn() && isValidId(projectId) &&
+                       isValidProject(request.resource.data) &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       (
+                         (
+                           (request.auth.uid == resource.data.ownerUid ||
+                            resource.data.memberRoles[request.auth.uid] == 'Administrator') &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                             'ownerEmail', 'memberUids', 'memberEmails', 'memberRoles', 'projectName', 'contractNumber',
+                             'employer', 'consultant', 'contractor', 'subContractor', 'location', 'startDate', 'completionDate',
+                             'description', 'active', 'logoDataUri', 'employerLogoDataUri',
+                             'consultantLogoDataUri', 'contractorLogoDataUri', 'subContractorLogoDataUri',
+                             'consultantRequestTemplateFileName', 'consultantRequestTemplateMimeType',
+                             'consultantRequestTemplateDataUri', 'consultantRequestTemplateNotes',
+                             'preparedByName', 'preparedBySignatureDataUri', 'checkedByName', 'approvedByName',
+                             'projectDocuments', 'refPrefix', 'nextRefSequence', 'materialSerialCounters',
+                             'defaultAcceptanceCriteria', 'layerAcceptanceCriteria',
+                             'packageOptions', 'roadOptions', 'layerOptions', 'sideOptions', 'spotPositionOptions',
+                             'chainageAssignments', 'archived', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           request.auth.uid in resource.data.memberUids &&
+                           resource.data.memberRoles[request.auth.uid] in ['QA_QC_Manager', 'QA_QC_Engineer', 'Site_Engineer', 'Laboratory_Coordinator'] &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nextRefSequence', 'materialSerialCounters', 'updatedAt']) &&
+                           request.resource.data.nextRefSequence >= resource.data.nextRefSequence
+                         ) ||
+                         (
+                           hasVerifiedEmailInList(resource.data.get('memberEmails', [])) &&
+                           !(request.auth.uid in resource.data.memberUids) &&
+                           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'memberRoles', 'updatedAt']) &&
+                           request.resource.data.memberUids.hasAll(resource.data.memberUids) &&
+                           request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1 &&
+                           request.auth.uid in request.resource.data.memberUids &&
+                           request.resource.data.memberRoles.diff(resource.data.memberRoles).affectedKeys().hasOnly([request.auth.uid]) &&
+                           request.resource.data.memberRoles[request.auth.uid] == 'QA_QC_Engineer'
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(projectId) && existing().ownerUid == request.auth.uid;
+
+      function canCreateFdtRecord(projectId) {
+        let proj = projectData(projectId);
+        let d = request.resource.data;
+        return d.ownerUid == proj.ownerUid &&
+               request.auth.uid in proj.memberUids &&
+               (proj.ownerUid == request.auth.uid || proj.memberRoles[request.auth.uid] in ['Administrator', 'QA_QC_Manager', 'QA_QC_Engineer', 'Site_Engineer', 'Laboratory_Coordinator']);
+      }
+
+      function canUpdateFdtRecord(projectId) {
+        let proj = projectData(projectId);
+        let role = proj.memberRoles[request.auth.uid];
+        let isAdmin = proj.ownerUid == request.auth.uid || role == 'Administrator';
+        let isQaManager = role == 'QA_QC_Manager';
+        let isQa = role == 'QA_QC_Engineer' || isQaManager;
+        let isSite = role == 'Site_Engineer';
+        let isLabCoord = role == 'Laboratory_Coordinator';
+        let isDocCtrl = role == 'Document_Controller';
+        return request.auth.uid in proj.memberUids &&
+               (isAdmin || isQa || isSite || isLabCoord || isDocCtrl) &&
+               (isAdmin || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['memberUids', 'archived']) && request.resource.data.archived == resource.data.archived)) &&
+               (isAdmin || isQa || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['consultantApprovalStatus', 'consultantApprovedBy', 'consultantApprovedDate', 'consultantApprovalRemarks'])) &&
+               (isAdmin || isQa || isDocCtrl || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['originalVerificationStatus', 'originalVerifiedBy', 'originalVerifiedDate', 'docControllerRemarks'])) &&
+               (isAdmin || isQa || isDocCtrl || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['originalHardCopyStatus', 'originalReceivedDate', 'originalReceivedTimestamp', 'originalReceivedBy', 'originalReceivedByUid', 'originalScanFileName', 'originalScanAttachmentId'])) &&
+               (isAdmin || isQa || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sitePhotos']) || request.resource.data.get('sitePhotos', []).size() >= resource.data.get('sitePhotos', []).size()) &&
+               (!isSite || (resource.data.status in ['DRAFT', 'SAVED', 'SUBMITTED'] && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['senderRefNumber', 'parentFdtId', 'parentFdtRef']))) &&
+               (isLabCoord
+                 ? request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                     'fdtReportNumber', 'laboratoryName', 'testMethod', 'mdd', 'omc', 'spots', 'overallResult',
+                     'totalTestsDone', 'sitePhotos', 'labReportNumber', 'labReportStatus', 'labReportDate',
+                     'labFieldDensity', 'labCompactionPct', 'labReportNotes', 'softCopyReceived',
+                     'softCopyReceivedDate', 'softCopyFileName', 'softCopyAttachmentId', 'docControlStatus',
+                     'materialSerialNumber', 'materialSerialLabel', 'qualityTestReportRef',
+                     'modifiedBy', 'modifiedByName', 'updatedAt'
+                   ])
+                 : (isDocCtrl
+                     ? request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'fdtReportNumber', 'laboratoryName', 'labReportNumber', 'qualityTestReportRef', 'sitePhotos',
+                         'softCopyReceived', 'softCopyReceivedDate', 'softCopyFileName', 'softCopyAttachmentId',
+                         'originalHardCopyStatus', 'originalReceivedDate', 'originalReceivedTimestamp',
+                         'originalReceivedBy', 'originalReceivedByUid', 'originalScanFileName', 'originalScanAttachmentId',
+                         'originalVerificationStatus', 'originalVerifiedBy', 'originalVerifiedDate',
+                         'docControlStatus', 'docControllerRemarks', 'modifiedBy', 'modifiedByName', 'updatedAt'
+                       ])
+                     : request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'memberUids', 'serialNumber', 'materialSerialNumber', 'materialSerialLabel',
+                         'qualityTestReportRef', 'testingDate', 'wirNumber', 'senderRefNumber',
+                         'packageName', 'roadStructure', 'chainageFrom', 'chainageTo', 'locationDisplay', 'side',
+                         'requiredTests', 'totalTestsDone', 'layerRefNo', 'layerReference', 'soilType', 'layerThicknessMm',
+                         'mdd', 'omc', 'acceptanceThreshold', 'hasConfiguredCriteria',
+                         'overallResult', 'testCategory', 'status', 'parentFdtId', 'parentFdtRef',
+                         'retestCount', 'correctiveAction', 'remarks', 'spots', 'sitePhotos',
+                         'labReportNumber', 'labReportStatus', 'labReportDate', 'labFieldDensity',
+                         'labCompactionPct', 'labReportNotes',
+                         'fdtReportNumber', 'laboratoryName', 'testMethod',
+                         'consultantApprovalStatus', 'consultantApprovedBy', 'consultantApprovedDate', 'consultantApprovalRemarks',
+                         'softCopyReceived', 'softCopyReceivedDate', 'softCopyFileName', 'softCopyAttachmentId',
+                         'originalHardCopyStatus', 'originalReceivedDate', 'originalReceivedTimestamp',
+                         'originalReceivedBy', 'originalReceivedByUid', 'originalScanFileName', 'originalScanAttachmentId',
+                         'originalVerificationStatus', 'originalVerifiedBy', 'originalVerifiedDate',
+                         'docControlStatus', 'docControllerRemarks', 'archived',
+                         'modifiedBy', 'modifiedByName', 'updatedAt'
+                       ])));
+      }
+
+      match /fdt_records/{fdtId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(fdtId) &&
+                      (request.auth.uid in existing().memberUids || isProjectMember(projectId));
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(fdtId) &&
+                         request.resource.data.createdBy == request.auth.uid &&
+                         request.resource.data.archived == false &&
+                         request.resource.data.keys().hasAll([
+                           'projectId', 'ownerUid', 'memberUids', 'serialNumber', 'testingDate',
+                           'senderRefNumber', 'overallResult', 'testCategory', 'status', 'spots',
+                           'archived', 'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         request.resource.data.keys().hasOnly([
+                           'projectId', 'ownerUid', 'memberUids', 'serialNumber',
+                           'materialSerialNumber', 'materialSerialLabel', 'qualityTestReportRef',
+                           'testingDate', 'wirNumber', 'senderRefNumber', 'packageName', 'roadStructure',
+                           'chainageFrom', 'chainageTo', 'locationDisplay', 'side',
+                           'requiredTests', 'totalTestsDone', 'layerRefNo', 'layerReference', 'soilType',
+                           'layerThicknessMm', 'mdd', 'omc', 'acceptanceThreshold', 'hasConfiguredCriteria',
+                           'overallResult', 'testCategory', 'status', 'parentFdtId', 'parentFdtRef',
+                           'retestCount', 'correctiveAction', 'remarks', 'spots', 'sitePhotos',
+                           'importBatchId', 'sourceFileName', 'labReportNumber', 'labReportStatus',
+                           'labReportDate', 'labFieldDensity', 'labCompactionPct', 'labReportNotes',
+                           'fdtReportNumber', 'laboratoryName', 'testMethod',
+                           'consultantApprovalStatus', 'consultantApprovedBy', 'consultantApprovedDate', 'consultantApprovalRemarks',
+                           'softCopyReceived', 'softCopyReceivedDate', 'softCopyFileName', 'softCopyAttachmentId',
+                           'originalHardCopyStatus', 'originalReceivedDate', 'originalReceivedTimestamp',
+                           'originalReceivedBy', 'originalReceivedByUid', 'originalScanFileName', 'originalScanAttachmentId',
+                           'originalVerificationStatus', 'originalVerifiedBy', 'originalVerifiedDate',
+                           'docControlStatus', 'docControllerRemarks',
+                           'archived', 'createdBy', 'createdByName', 'modifiedBy', 'modifiedByName',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         canCreateFdtRecord(projectId) &&
+                         isValidFdtRecord(projectId);
+
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(fdtId) &&
+                         request.resource.data.projectId == resource.data.projectId &&
+                         request.resource.data.ownerUid == resource.data.ownerUid &&
+                         request.resource.data.createdBy == resource.data.createdBy &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         canUpdateFdtRecord(projectId) &&
+                         isValidFdtRecord(projectId);
+
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(fdtId) &&
+                         hasProjectRole(projectId, ['Administrator']);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(logId) &&
+                      (request.auth.uid in existing().memberUids || isProjectMember(projectId));
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'projectId', 'ownerUid', 'memberUids', 'entityType', 'entityId',
+                           'action', 'actorUid', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'projectId', 'ownerUid', 'memberUids', 'entityType', 'entityId', 'entityRef',
+                           'action', 'actorUid', 'actorName', 'actorRole', 'previousSummary',
+                           'newSummary', 'notes', 'createdAt'
+                         ]) &&
+                         isValidAuditLog(incoming(), projectId) &&
+                         hasProjectRole(projectId, ['Administrator', 'QA_QC_Manager', 'QA_QC_Engineer', 'Site_Engineer', 'Laboratory_Coordinator', 'Document_Controller']);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(logId) &&
+                         projectData(projectId).ownerUid == request.auth.uid &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                         incoming().memberUids is list &&
+                         incoming().memberUids.size() >= 1 &&
+                         incoming().memberUids.size() <= 25 &&
+                         existing().ownerUid in incoming().memberUids;
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(logId) &&
+                         projectData(projectId).ownerUid == request.auth.uid;
+      }
+
+      match /import_batches/{batchId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(batchId) &&
+                      (request.auth.uid in existing().memberUids || isProjectMember(projectId));
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(batchId) &&
+                         incoming().keys().hasAll([
+                           'projectId', 'ownerUid', 'memberUids', 'fileName', 'fileType',
+                           'importKind', 'importedCount', 'importedBy', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'projectId', 'ownerUid', 'memberUids', 'fileName', 'fileType',
+                           'importKind', 'totalRowsParsed', 'importedCount', 'skippedBlankCount',
+                           'flaggedCount', 'duplicateCount', 'importedBy', 'importedByName', 'createdAt'
+                         ]) &&
+                         isValidImportBatch(incoming(), projectId) &&
+                         hasProjectRole(projectId, ['Administrator', 'QA_QC_Manager', 'QA_QC_Engineer']);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(batchId) &&
+                         projectData(projectId).ownerUid == request.auth.uid &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                         incoming().memberUids is list &&
+                         incoming().memberUids.size() >= 1 &&
+                         incoming().memberUids.size() <= 25 &&
+                         existing().ownerUid in incoming().memberUids;
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(batchId) &&
+                         projectData(projectId).ownerUid == request.auth.uid;
+      }
+
+      match /wir_entries/{wirId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(wirId) &&
+                      (request.auth.uid in existing().memberUids || isProjectMember(projectId));
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(wirId) &&
+                         incoming().createdBy == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'projectId', 'ownerUid', 'memberUids', 'wirNumber', 'materialCategory',
+                           'fdtRequired', 'status', 'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'projectId', 'ownerUid', 'memberUids', 'wirNumber', 'packageName',
+                           'roadStructure', 'location', 'materialCategory', 'fdtRequired',
+                           'linkedFdtId', 'linkedFdtRef', 'status', 'notes', 'sourceFileName',
+                           'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidWirEntry(incoming(), projectId) &&
+                         hasProjectRole(projectId, ['Administrator', 'QA_QC_Manager', 'QA_QC_Engineer', 'Site_Engineer']);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(wirId) &&
+                         isValidWirEntry(incoming(), projectId) &&
+                         incoming().projectId == existing().projectId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdBy == existing().createdBy &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             hasProjectRole(projectId, ['Administrator', 'QA_QC_Manager', 'QA_QC_Engineer', 'Site_Engineer']) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'wirNumber', 'packageName', 'roadStructure', 'location',
+                               'materialCategory', 'fdtRequired', 'linkedFdtId', 'linkedFdtRef',
+                               'status', 'notes', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             projectData(projectId).ownerUid == request.auth.uid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                             existing().ownerUid in incoming().memberUids
+                           )
+                         );
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(wirId) &&
+                         hasProjectRole(projectId, ['Administrator']);
+      }
+
+      match /material_testing_requests/{mtrId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(mtrId) &&
+                      (request.auth.uid in existing().memberUids || isProjectMember(projectId));
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(mtrId) &&
+                         request.resource.data.createdBy == request.auth.uid &&
+                         request.resource.data.archived == false &&
+                         request.resource.data.keys().hasAll([
+                           'projectId', 'ownerUid', 'memberUids', 'serialNumber', 'requestNumber',
+                           'requestDate', 'materialName', 'requestScope', 'relatedToFdt',
+                           'testMethodStandard', 'requiredTests', 'status', 'softCopyReceived',
+                           'originalReceived', 'archived', 'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         request.resource.data.keys().hasOnly([
+                           'projectId', 'ownerUid', 'memberUids', 'serialNumber', 'requestNumber',
+                           'requestDate', 'materialName', 'materialSource', 'layerOrStructure',
+                           'requestScope', 'relatedToFdt', 'testMethodStandard', 'requiredTests',
+                           'projectRequirementNotes', 'laboratoryName', 'labReportNumber',
+                           'mddValue', 'omcValue', 'cbrValue', 'status', 'softCopyReceived',
+                           'originalReceived', 'linkedFdtRef', 'remarks', 'archived',
+                           'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMaterialTestingRequest(projectId) &&
+                         hasProjectRole(projectId, ['Administrator', 'QA_QC_Manager', 'QA_QC_Engineer', 'Site_Engineer', 'Laboratory_Coordinator', 'Document_Controller']) &&
+                         request.resource.data.ownerUid == projectData(projectId).ownerUid;
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(mtrId) &&
+                         isValidMaterialTestingRequest(projectId) &&
+                         request.resource.data.projectId == resource.data.projectId &&
+                         request.resource.data.ownerUid == resource.data.ownerUid &&
+                         request.resource.data.createdBy == resource.data.createdBy &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         (
+                           (
+                             hasProjectRole(projectId, ['Administrator', 'QA_QC_Manager', 'QA_QC_Engineer', 'Site_Engineer', 'Laboratory_Coordinator', 'Document_Controller']) &&
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                               'requestNumber', 'requestDate', 'materialName', 'materialSource',
+                               'layerOrStructure', 'requestScope', 'relatedToFdt', 'testMethodStandard',
+                               'requiredTests', 'projectRequirementNotes', 'laboratoryName',
+                               'labReportNumber', 'mddValue', 'omcValue', 'cbrValue', 'status',
+                               'softCopyReceived', 'originalReceived', 'linkedFdtRef', 'remarks',
+                               'archived', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             projectData(projectId).ownerUid == request.auth.uid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                             existing().ownerUid in incoming().memberUids
+                           )
+                         );
+        allow delete: if isSignedIn() && isValidId(projectId) && isValidId(mtrId) &&
+                         hasProjectRole(projectId, ['Administrator']);
+      }
+
+      match /chat_messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(projectId) && isValidId(messageId) &&
+                      (request.auth.uid in existing().memberUids || isProjectMember(projectId));
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() && isValidId(projectId) && isValidId(messageId) &&
+                         incoming().projectId == projectId &&
+                         incoming().ownerUid == projectData(projectId).ownerUid &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().memberUids is list && incoming().memberUids.size() >= 1 && incoming().memberUids.size() <= 25 &&
+                         incoming().senderName is string && incoming().senderName.size() >= 1 && incoming().senderName.size() <= 120 &&
+                         incoming().senderRole is string &&
+                         incoming().activityTag is string && incoming().activityTag.size() <= 48 &&
+                         optStr(incoming(), 'linkedFdtRef', 100) &&
+                         incoming().messageText is string && incoming().messageText.size() <= 2000 &&
+                         optStr(incoming(), 'photoDataUri', 1200000) &&
+                         optStr(incoming(), 'photoCaption', 200) &&
+                         incoming().clientTimestampMs is int &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         incoming().keys().hasAll([
+                           'projectId', 'ownerUid', 'memberUids', 'senderUid', 'senderName',
+                           'senderRole', 'activityTag', 'messageText', 'clientTimestampMs', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'projectId', 'ownerUid', 'memberUids', 'senderUid', 'senderName',
+                           'senderRole', 'activityTag', 'linkedFdtRef', 'messageText',
+                           'photoDataUri', 'photoCaption', 'clientTimestampMs', 'createdAt'
+                         ]) &&
+                         isProjectMember(projectId);
+        allow update: if isSignedIn() && isValidId(projectId) && isValidId(messageId) &&
+                         projectData(projectId).ownerUid == request.auth.uid &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                         incoming().memberUids is list &&
+                         incoming().memberUids.size() >= 1 &&
+                         incoming().memberUids.size() <= 25 &&
+                         existing().ownerUid in incoming().memberUids;
+        allow delete: if false;
+      }
+    }
+  }
+}

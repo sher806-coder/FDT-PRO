@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FDT Pro — Web &amp; Desktop QA/QC Portal</title>
+  <style>
+    :root {
+      --navy-900: #0f172a;
+      --navy-800: #1e293b;
+      --blue: #2563eb;
+      --blue-bg: #dbeafe;
+      --green: #16a34a;
+      --green-bg: #dcfce7;
+      --red: #dc2626;
+      --red-bg: #fee2e2;
+      --amber: #d97706;
+      --amber-bg: #fef3c7;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--navy-900);
+    }
+    header {
+      background: var(--navy-900);
+      color: #fff;
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand h1 { margin: 0; font-size: 18px; }
+    .brand p { margin: 2px 0 0; font-size: 12px; opacity: .78; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(255,255,255,.12);
+    }
+    .nav-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 12px 20px;
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--navy-900);
+      color: #fff;
+      border-color: var(--navy-900);
+    }
+    main {
+      max-width: 1240px;
+      margin: 18px auto;
+      padding: 0 16px 60px;
+      display: grid;
+      gap: 16px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .card h2 { margin: 0 0 6px; font-size: 16px; color: var(--navy-900); }
+    .sub { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .kpi {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .kpi .num { font-size: 22px; font-weight: 800; }
+    .kpi .lbl { font-size: 12px; color: var(--muted); }
+    .field-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--navy-800); }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    button.primary {
+      min-height: 44px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: none;
+      background: var(--blue);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary {
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--navy-900);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f8fafc; font-weight: 700; position: sticky; top: 0; }
+    .table-wrap { overflow-x: auto; max-height: 440px; }
+    .pill {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .pass { background: var(--green-bg); color: var(--green); }
+    .fail { background: var(--red-bg); color: var(--red); }
+    .pending { background: var(--amber-bg); color: var(--amber); }
+    .serial { background: var(--blue-bg); color: var(--blue); font-family: monospace; }
+    canvas { width: 100%; max-height: 260px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+    .hidden { display: none; }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--green-bg);
+      color: var(--green);
+      font-size: 13px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>FDT Pro — Desktop &amp; Mobile Web Portal</h1>
+    <p id="headerProjectInfo">Non-Destructive Civil QA/QC Workspace • ASTM &amp; BSEN</p>
+  </div>
+  <div class="badges">
+    <span class="chip" id="syncBadge">Zero-Deletion Protection Active</span>
+    <button class="secondary" onclick="exportBackupJson()">Export Backup (.json)</button>
+    <label class="secondary" style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
+      Restore / Import
+      <input type="file" accept=".json,.csv" style="display:none" onchange="handleFileImport(event)" />
+    </label>
+  </div>
+</header>
+
+<div class="nav-tabs">
+  <button class="tab-btn active" onclick="showTab('dashboard', this)">Dashboard &amp; Register</button>
+  <button class="tab-btn" onclick="showTab('entry', this)">Sand Cone &amp; Moisture Tins</button>
+  <button class="tab-btn" onclick="showTab('materials', this)">Material Quality Register</button>
+  <button class="tab-btn" onclick="showTab('curves', this)">Proctor Curve &amp; Material Graphs</button>
+  <button class="tab-btn" onclick="showTab('chat', this)">Site &amp; Lab Chat</button>
+</div>
+
+<main>
+  <div class="banner">Non-destructive browser storage: Adding FDTs or extracting mid-project CSV registers appends safely without deleting existing projects or records.</div>
+
+  <section id="tab-dashboard">
+    <div class="card">
+      <h2>Project KPIs</h2>
+      <div class="kpis" id="kpiGrid"></div>
+    </div>
+    <div class="card" style="margin-top:16px;">
+      <h2>FDT Master Register (Separate Material Serials &amp; Quality Report Refs)</h2>
+      <div class="field-row">
+        <div>
+          <label>Filter Material</label>
+          <select id="filterMaterial" onchange="renderAll()"><option value="">All Materials</option></select>
+        </div>
+        <div>
+          <label>Mid-Project CSV Register Extract</label>
+          <input type="file" accept=".csv" onchange="importMidProjectCsv(event)" />
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mat. Serial</th><th>FDT Ref</th><th>Date</th><th>Std</th><th>Material / Layer</th>
+              <th>Wet Dens</th><th>Moist %</th><th>Dry Dens</th><th>MDD</th><th>Comp %</th>
+              <th>Quality Rpt Ref</th><th>Result</th>
+            </tr>
+          </thead>
+          <tbody id="registerBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-entry" class="hidden">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Sand Cone &amp; Moisture Content Tins (Auto Wet &amp; Dry Density)</h2>
+        <p class="sub">Automatically calculates Wet Density, Moisture Content %, Field Dry Density, and Compaction %.</p>
+        <div class="field-row">
+          <div><label>Testing Standard</label><select id="inStd"><option value="ASTM">ASTM D1556</option><option value="BSEN">BS EN 1377</option></select></div>
+          <div><label>Material / Layer *</label><select id="inMat" onchange="updateSerialPreview()"><option>Embankment</option><option>Backfilling</option><option>Subgrade</option><option>Subbase</option><option>Road Base</option><option>Wet Mix Macadam</option></select></div>
+          <div><label>Next Material Serial</label><input id="inMatSerial" readonly /></div>
+        </div>
+        <div class="field-row">
+          <div><label>FDT Sender Ref *</label><input id="inRef" placeholder="FDT-001" /></div>
+          <div><label>Station / Chainage *</label><input id="inStation" placeholder="0+250" /></div>
+          <div><label>Quality Test Report Ref</label><input id="inQualityRef" placeholder="MTR-001 / LAB-2026-01" /></div>
+        </div>
+        <div class="field-row">
+          <div><label>Wet Soil Mass (g)</label><input id="scWet" type="number" step="0.1" oninput="recalcSandCone()" /></div>
+          <div><label>Sand Before (g)</label><input id="scBefore" type="number" step="0.1" oninput="recalcSandCone()" /></div>
+          <div><label>Sand After (g)</label><input id="scAfter" type="number" step="0.1" oninput="recalcSandCone()" /></div>
+          <div><label>Cone Constant (g)</label><input id="scCone" type="number" step="0.1" value="0" oninput="recalcSandCone()" /></div>
+          <div><label>Sand Density (g/cc)</label><input id="scDens" type="number" step="0.001" value="1.45" oninput="recalcSandCone()" /></div>
+        </div>
+        <div class="field-row">
+          <div><label>Tin + Wet Soil (g)</label><input id="tinWet" type="number" step="0.01" oninput="recalcSandCone()" /></div>
+          <div><label>Tin + Dry Soil (g)</label><input id="tinDry" type="number" step="0.01" oninput="recalcSandCone()" /></div>
+          <div><label>Tin Weight (g)</label><input id="tinEmpty" type="number" step="0.01" oninput="recalcSandCone()" /></div>
+          <div><label>Lab MDD (g/cc)</label><input id="inMdd" type="number" step="0.001" value="2.180" oninput="recalcSandCone()" /></div>
+          <div><label>Min Compaction (%)</label><input id="inReq" type="number" step="0.1" value="95.0" oninput="recalcSandCone()" /></div>
+        </div>
+        <div class="banner" id="calcLiveResult">Enter Sand Cone &amp; Tin weights to compute Wet Density, Moisture %, and Dry Density automatically.</div>
+        <div style="margin-top:12px;display:flex;gap:8px;">
+          <button class="primary" onclick="saveWebFdt()">Save FDT Record (Append Only)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-materials" class="hidden">
+    <div class="card">
+      <h2>Maintained Material Quality Testing Register (FDT Materials)</h2>
+      <p class="sub">Track ASTM/BSEN lab quality reports (MDD, OMC, CBR) referenced by FDT tests.</p>
+      <div class="field-row">
+        <div><label>Material</label><input id="matName" placeholder="Road Base" /></div>
+        <div><label>Report / Request No.</label><input id="matRptNo" placeholder="LAB-RB-01" /></div>
+        <div><label>MDD (g/cc)</label><input id="matMdd" type="number" step="0.001" /></div>
+        <div><label>OMC (%)</label><input id="matOmc" type="number" step="0.1" /></div>
+        <div style="display:flex;align-items:flex-end;"><button class="primary" onclick="addMaterialReport()">Add Quality Report</button></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Request / Report No.</th><th>Material</th><th>Standard</th><th>MDD (g/cc)</th><th>OMC (%)</th><th>Status</th></tr></thead>
+          <tbody id="materialBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-curves" class="hidden">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Proctor Compaction Curve vs. Field Density</h2>
+        <p class="sub">Plots Moisture (%) vs. Dry Density (g/cc) with lab MDD/OMC peak and 95% MDD envelope.</p>
+        <canvas id="proctorCanvas" width="560" height="240"></canvas>
+      </div>
+      <div class="card">
+        <h2>Separate Material Compaction (%) Comparison</h2>
+        <p class="sub">Compares average achieved compaction (%) for each material register independently.</p>
+        <canvas id="materialChartCanvas" width="560" height="240"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-chat" class="hidden">
+    <div class="card">
+      <h2>Site &amp; Laboratory Activity Chat</h2>
+      <div class="field-row">
+        <div><label>Sender</label><input id="chatSender" value="Lab Technician" /></div>
+        <div><label>Activity Tag</label><select id="chatTag"><option>Site Update</option><option>FDT Request</option><option>Lab Report</option><option>Retest Alert</option></select></div>
+        <div><label>Linked FDT Ref</label><input id="chatRef" placeholder="FDT-001" /></div>
+      </div>
+      <div class="field-row">
+        <div><label>Message</label><input id="chatText" placeholder="Share site density or lab test update..." /></div>
+        <div style="display:flex;align-items:flex-end;"><button class="primary" onclick="postChatMessage()">Send Update</button></div>
+      </div>
+      <div id="chatStream" style="display:grid;gap:8px;margin-top:12px;"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const STORAGE_KEY = 'fdt_pro_web_companion_v1';
+const PREFIX_MAP = {
+  'Embankment': 'EMB',
+  'Backfilling': 'BKF',
+  'Subgrade': 'SG',
+  'Subbase': 'SB',
+  'Road Base': 'RB',
+  'Wet Mix Macadam': 'WMM'
+};
+
+let state = loadState();
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return { projectName: 'Active FDT Project', records: [], materialRequests: [], chatMessages: [] };
+}
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function showTab(name, btn) {
+  ['dashboard', 'entry', 'materials', 'curves', 'chat'].forEach(id => {
+    document.getElementById('tab-' + id).classList.toggle('hidden', id !== name);
+  });
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  if (name === 'curves') drawCharts();
+}
+
+function nextSerialForMaterial(mat) {
+  const prefix = PREFIX_MAP[mat] || 'MAT';
+  const count = state.records.filter(r => (r.layerReference || '').toLowerCase() === mat.toLowerCase()).length;
+  return prefix + '-' + String(count + 1).padStart(3, '0');
+}
+
+function updateSerialPreview() {
+  const mat = document.getElementById('inMat').value;
+  document.getElementById('inMatSerial').value = nextSerialForMaterial(mat);
+}
+
+let lastCalc = {};
+function recalcSandCone() {
+  const wetMass = parseFloat(document.getElementById('scWet').value);
+  const before = parseFloat(document.getElementById('scBefore').value);
+  const after = parseFloat(document.getElementById('scAfter').value);
+  const cone = parseFloat(document.getElementById('scCone').value) || 0;
+  const sandDens = parseFloat(document.getElementById('scDens').value);
+  let wetDensity = null;
+  if (!isNaN(wetMass) && !isNaN(before) && !isNaN(after) && !isNaN(sandDens) && sandDens > 0) {
+    const sandInHole = before - after - cone;
+    const holeVol = sandInHole / sandDens;
+    if (holeVol > 0) wetDensity = wetMass / holeVol;
+  }
+
+  const tinWet = parseFloat(document.getElementById('tinWet').value);
+  const tinDry = parseFloat(document.getElementById('tinDry').value);
+  const tinEmpty = parseFloat(document.getElementById('tinEmpty').value);
+  let moisturePct = null;
+  if (!isNaN(tinWet) && !isNaN(tinDry) && !isNaN(tinEmpty) && (tinDry - tinEmpty) > 0) {
+    moisturePct = ((tinWet - tinDry) / (tinDry - tinEmpty)) * 100;
+  }
+
+  const mdd = parseFloat(document.getElementById('inMdd').value);
+  const req = parseFloat(document.getElementById('inReq').value) || 95.0;
+  let dryDensity = (wetDensity != null && moisturePct != null) ? wetDensity / (1 + moisturePct / 100) : null;
+  let compPct = (dryDensity != null && !isNaN(mdd) && mdd > 0) ? (dryDensity / mdd) * 100 : null;
+  lastCalc = { wetDensity, moisturePct, dryDensity, mdd: isNaN(mdd) ? null : mdd, compPct, req };
+
+  const out = document.getElementById('calcLiveResult');
+  if (wetDensity == null && moisturePct == null) {
+    out.textContent = 'Enter Sand Cone & Tin weights to compute Wet Density, Moisture %, and Dry Density automatically.';
+    return;
+  }
+  out.textContent =
+    'Wet Density: ' + (wetDensity != null ? wetDensity.toFixed(3) + ' g/cc' : '-') +
+    ' | Moisture: ' + (moisturePct != null ? moisturePct.toFixed(1) + '%' : '-') +
+    ' | Dry Density: ' + (dryDensity != null ? dryDensity.toFixed(3) + ' g/cc' : '-') +
+    ' | Compaction: ' + (compPct != null ? compPct.toFixed(1) + '% (' + (compPct >= req ? 'PASS' : 'FAIL') + ')' : '-');
+}
+
+function saveWebFdt() {
+  const mat = document.getElementById('inMat').value;
+  const ref = document.getElementById('inRef').value.trim() || ('FDT-' + String(state.records.length + 1).padStart(3, '0'));
+  const stn = document.getElementById('inStation').value.trim() || '0+000';
+  const qRef = document.getElementById('inQualityRef').value.trim();
+  const std = document.getElementById('inStd').value;
+  const comp = lastCalc.compPct;
+  const req = lastCalc.req || 95.0;
+  const result = comp == null ? 'PENDING' : (comp >= req ? 'PASS' : 'FAIL');
+  state.records.push({
+    senderRefNumber: ref,
+    materialSerialLabel: nextSerialForMaterial(mat),
+    testingDate: new Date().toISOString().slice(0, 10),
+    testingStandard: std,
+    layerReference: mat,
+    station: stn,
+    wetDensity: lastCalc.wetDensity,
+    moistureContentPct: lastCalc.moisturePct,
+    fieldDryDensity: lastCalc.dryDensity,
+    mdd: lastCalc.mdd,
+    omc: 9.0,
+    compactionPct: comp,
+    qualityTestReportRef: qRef,
+    overallResult: result
+  });
+  saveState();
+  updateSerialPreview();
+  renderAll();
+  alert('Saved ' + ref + ' cleanly!');
+}
+
+function addMaterialReport() {
+  const mat = document.getElementById('matName').value.trim();
+  const rpt = document.getElementById('matRptNo').value.trim();
+  const mdd = parseFloat(document.getElementById('matMdd').value);
+  const omc = parseFloat(document.getElementById('matOmc').value);
+  if (!mat || !rpt) return;
+  state.materialRequests.push({
+    requestNumber: rpt,
+    materialName: mat,
+    testingStandard: 'ASTM',
+    mddValue: isNaN(mdd) ? null : mdd,
+    omcValue: isNaN(omc) ? null : omc,
+    status: (!isNaN(mdd) ? 'COMPLETED_PASS' : 'REQUESTED')
+  });
+  saveState();
+  renderAll();
+}
+
+function postChatMessage() {
+  const text = document.getElementById('chatText').value.trim();
+  if (!text) return;
+  state.chatMessages.push({
+    senderName: document.getElementById('chatSender').value.trim() || 'Team',
+    activityTag: document.getElementById('chatTag').value,
+    linkedFdtRef: document.getElementById('chatRef').value.trim(),
+    messageText: text,
+    sentAtDisplay: new Date().toLocaleTimeString()
+  });
+  document.getElementById('chatText').value = '';
+  saveState();
+  renderAll();
+}
+
+function importMidProjectCsv(evt) {
+  const file = evt.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const lines = String(reader.result || '').split(/\r?\n/).filter(l => l.trim());
+    if (lines.length < 2) return;
+    const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+    const idx = name => headers.findIndex(h => h.includes(name));
+    const existingRefs = new Set(state.records.map(r => (r.senderRefNumber || '').toLowerCase()));
+    let added = 0;
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(',').map(c => c.trim());
+      const ref = cols[idx('ref')] || cols[idx('fdt')] || '';
+      if (!ref || existingRefs.has(ref.toLowerCase())) continue;
+      const mat = cols[idx('layer')] || cols[idx('material')] || 'Embankment';
+      const wet = parseFloat(cols[idx('wet')]);
+      const moist = parseFloat(cols[idx('moist')]);
+      const dry = parseFloat(cols[idx('dry')]);
+      const mdd = parseFloat(cols[idx('mdd')]);
+      const comp = parseFloat(cols[idx('comp')]);
+      state.records.push({
+        senderRefNumber: ref,
+        materialSerialLabel: nextSerialForMaterial(mat),
+        testingDate: cols[idx('date')] || new Date().toISOString().slice(0, 10),
+        testingStandard: (cols[idx('std')] || '').toUpperCase().includes('BS') ? 'BSEN' : 'ASTM',
+        layerReference: mat,
+        wetDensity: isNaN(wet) ? null : wet,
+        moistureContentPct: isNaN(moist) ? null : moist,
+        fieldDryDensity: isNaN(dry) ? null : dry,
+        mdd: isNaN(mdd) ? null : mdd,
+        omc: 9.0,
+        compactionPct: isNaN(comp) ? null : comp,
+        qualityTestReportRef: cols[idx('quality')] || cols[idx('lab')] || '',
+        overallResult: (cols[idx('result')] || '').toUpperCase().includes('FAIL') ? 'FAIL' : 'PASS'
+      });
+      existingRefs.add(ref.toLowerCase());
+      added++;
+    }
+    saveState();
+    renderAll();
+    alert('Mid-project extraction added ' + added + ' new records without touching existing data.');
+  };
+  reader.readAsText(file);
+}
+
+function handleFileImport(evt) {
+  const file = evt.target.files[0];
+  if (!file) return;
+  if (file.name.endsWith('.csv')) return importMidProjectCsv(evt);
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result));
+      const incoming = parsed.records || [];
+      const existing = new Set(state.records.map(r => (r.senderRefNumber || '').toLowerCase()));
+      incoming.forEach(r => {
+        if (r.senderRefNumber && !existing.has(r.senderRefNumber.toLowerCase())) {
+          state.records.push(r);
+          existing.add(r.senderRefNumber.toLowerCase());
+        }
+      });
+      if (parsed.project && parsed.project.projectName) state.projectName = parsed.project.projectName;
+      (parsed.materialRequests || []).forEach(m => state.materialRequests.push(m));
+      (parsed.chatMessages || []).forEach(c => state.chatMessages.push(c));
+      saveState();
+      renderAll();
+    } catch (e) {
+      alert('Invalid backup JSON: ' + e.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function exportBackupJson() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'fdt_pro_web_backup_' + new Date().toISOString().slice(0,10) + '.json';
+  a.click();
+}
+
+function drawCharts() {
+  const pc = document.getElementById('proctorCanvas');
+  const pctx = pc.getContext('2d');
+  pctx.clearRect(0, 0, pc.width, pc.height);
+  const mdd = state.records.find(r => r.mdd)?.mdd || 2.18;
+  const omc = state.records.find(r => r.omc)?.omc || 9.0;
+  const pad = 34, w = pc.width - pad * 2, h = pc.height - pad * 2;
+  const minX = Math.max(0, omc - 5), maxX = omc + 5;
+  const minY = mdd * 0.85, maxY = mdd * 1.04;
+  const xFor = x => pad + ((x - minX) / (maxX - minX)) * w;
+  const yFor = y => pc.height - pad - ((y - minY) / (maxY - minY)) * h;
+  pctx.strokeStyle = '#cbd5e1'; pctx.strokeRect(pad, pad, w, h);
+  pctx.beginPath(); pctx.strokeStyle = '#1e293b'; pctx.lineWidth = 3;
+  for (let i = 0; i <= 24; i++) {
+    const m = (omc - 4) + (8 * i / 24);
+    const dd = Math.max(0.5, mdd - 0.0115 * Math.pow(m - omc, 2));
+    if (i === 0) pctx.moveTo(xFor(m), yFor(dd)); else pctx.lineTo(xFor(m), yFor(dd));
+  }
+  pctx.stroke();
+  state.records.forEach(r => {
+    if (r.moistureContentPct != null && r.fieldDryDensity != null) {
+      pctx.fillStyle = r.overallResult === 'FAIL' ? '#dc2626' : '#16a34a';
+      pctx.beginPath();
+      pctx.arc(xFor(r.moistureContentPct), yFor(r.fieldDryDensity), 5, 0, Math.PI * 2);
+      pctx.fill();
+    }
+  });
+
+  const mc = document.getElementById('materialChartCanvas');
+  const mctx = mc.getContext('2d');
+  mctx.clearRect(0, 0, mc.width, mc.height);
+  const byMat = {};
+  state.records.forEach(r => {
+    const k = r.layerReference || 'Material';
+    if (!byMat[k]) byMat[k] = [];
+    if (r.compactionPct != null) byMat[k].push(r.compactionPct);
+  });
+  const keys = Object.keys(byMat);
+  if (keys.length === 0) {
+    mctx.fillStyle = '#64748b'; mctx.fillText('Add FDT compaction records to view per-material graphs.', 24, 120);
+    return;
+  }
+  const bw = Math.min(64, (mc.width - 80) / keys.length - 12);
+  keys.forEach((k, idx) => {
+    const vals = byMat[k];
+    const avg = vals.length ? vals.reduce((a,b) => a+b, 0) / vals.length : 0;
+    const bh = Math.max(6, (avg / 105) * (mc.height - 60));
+    const bx = 40 + idx * (bw + 16);
+    const by = mc.height - 34 - bh;
+    mctx.fillStyle = avg >= 95 ? '#16a34a' : '#d97706';
+    mctx.fillRect(bx, by, bw, bh);
+    mctx.fillStyle = '#0f172a'; mctx.font = '11px sans-serif';
+    mctx.fillText(k.slice(0, 10), bx, mc.height - 16);
+    mctx.fillText(avg.toFixed(1) + '%', bx, by - 5);
+  });
+}
+
+function renderAll() {
+  document.getElementById('headerProjectInfo').textContent = state.projectName + ' • Web & Desktop Sync';
+  const total = state.records.length;
+  const pass = state.records.filter(r => r.overallResult === 'PASS').length;
+  const fail = state.records.filter(r => r.overallResult === 'FAIL').length;
+  const mats = [...new Set(state.records.map(r => r.layerReference).filter(Boolean))];
+  document.getElementById('kpiGrid').innerHTML =
+    `<div class="kpi"><div class="num">${total}</div><div class="lbl">Total FDTs</div></div>` +
+    `<div class="kpi"><div class="num" style="color:var(--green)">${pass}</div><div class="lbl">Passed</div></div>` +
+    `<div class="kpi"><div class="num" style="color:var(--red)">${fail}</div><div class="lbl">Failed</div></div>` +
+    `<div class="kpi"><div class="num">${state.materialRequests.length}</div><div class="lbl">Material Quality Reports</div></div>`;
+
+  const sel = document.getElementById('filterMaterial');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">All Materials</option>' + mats.map(m => `<option>${m}</option>`).join('');
+  sel.value = cur;
+
+  const shown = state.records.filter(r => !cur || r.layerReference === cur);
+  document.getElementById('registerBody').innerHTML = shown.map(r => `
+    <tr>
+      <td><span class="pill serial">${r.materialSerialLabel || '-'}</span></td>
+      <td><strong>${r.senderRefNumber}</strong></td>
+      <td>${r.testingDate || '-'}</td>
+      <td>${r.testingStandard || 'ASTM'}</td>
+      <td>${r.layerReference || '-'}</td>
+      <td>${r.wetDensity != null ? Number(r.wetDensity).toFixed(3) : '-'}</td>
+      <td>${r.moistureContentPct != null ? Number(r.moistureContentPct).toFixed(1) + '%' : '-'}</td>
+      <td>${r.fieldDryDensity != null ? Number(r.fieldDryDensity).toFixed(3) : '-'}</td>
+      <td>${r.mdd != null ? Number(r.mdd).toFixed(3) : '-'}</td>
+      <td>${r.compactionPct != null ? Number(r.compactionPct).toFixed(1) + '%' : '-'}</td>
+      <td>${r.qualityTestReportRef || 'Pending'}</td>
+      <td><span class="pill ${r.overallResult === 'PASS' ? 'pass' : (r.overallResult === 'FAIL' ? 'fail' : 'pending')}">${r.overallResult || 'PENDING'}</span></td>
+    </tr>`).join('');
+
+  document.getElementById('materialBody').innerHTML = state.materialRequests.map(m => `
+    <tr>
+      <td><strong>${m.requestNumber}</strong></td>
+      <td>${m.materialName}</td>
+      <td>${m.testingStandard || 'ASTM'}</td>
+      <td>${m.mddValue ?? '-'}</td>
+      <td>${m.omcValue ?? '-'}</td>
+      <td>${m.status}</td>
+    </tr>`).join('');
+
+  document.getElementById('chatStream').innerHTML = state.chatMessages.slice().reverse().map(c => `
+    <div style="border:1px solid var(--border);border-radius:10px;padding:10px;">
+      <div style="font-size:12px;font-weight:700;">${c.senderName} • ${c.activityTag} ${c.linkedFdtRef ? '• ' + c.linkedFdtRef : ''} <span style="float:right;color:var(--muted)">${c.sentAtDisplay || ''}</span></div>
+      <div style="margin-top:4px;font-size:14px;">${c.messageText}</div>
+    </div>`).join('');
+}
+
+updateSerialPreview();
+renderAll();
+</script>
+</body>
+</html>
